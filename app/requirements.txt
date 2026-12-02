@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pymupdf
+psycopg[binary]
+langchain-core
+langchain-chroma
+langchain-ollama
+langchain-text-splitters
+pytest
+anthropic
+httpx
+sentence-transformers

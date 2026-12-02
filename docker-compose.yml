@@ -1,0 +1,84 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+    # NVIDIA GPU (needs nvidia-container-toolkit); remove this block on a machine without one.
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  # One-shot job: pulls the models, then exits.
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_healthy }
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${EMBED_MODEL:-bge-m3} && ollama pull ${LLM_MODEL:-llama3.1:8b} && ollama pull ${VISION_MODEL:-qwen2.5vl:3b}"]
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}  # dev default; set a real one outside localhost
+      POSTGRES_DB: rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rag"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: ./app
+    ports:
+      - "8001:8000"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+      VISION_MODEL: ${VISION_MODEL-qwen2.5vl:3b}  # describes figures at ingest; VISION_MODEL= disables
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # optional: enables the Claude option
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}  # optional: or paste the key in the UI
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      RERANK_MODEL: ${RERANK_MODEL-BAAI/bge-reranker-v2-m3}  # RERANK_MODEL= disables (CPU-only machines)
+      DATABASE_URL: postgresql://rag:${POSTGRES_PASSWORD:-rag}@postgres:5432/rag
+      CHROMA_PATH: /data/chroma
+      PAPERS_DIR: /papers
+    volumes:
+      - ./papers:/papers
+      - chroma:/data/chroma
+      - hf:/root/.cache/huggingface  # reranker weights (~2 GB), downloaded once
+    deploy:  # GPU for the reranker; remove on a machine without an NVIDIA GPU
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    depends_on:
+      ollama-pull: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+
+  ui:
+    build: ./ui
+    ports:
+      - "8501:8501"
+    environment:
+      API_URL: http://app:8000
+    depends_on:
+      - app
+
+volumes:
+  ollama:
+  pgdata:
+  chroma:
+  hf:

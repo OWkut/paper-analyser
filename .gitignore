@@ -1,0 +1,6 @@
+# your PDFs stay local (copyrighted papers)
+papers/*
+!papers/.gitkeep
+.env
+__pycache__/
+.pytest_cache/

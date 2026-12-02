@@ -5,3 +5,5 @@ papers/*
 __pycache__/
 .pytest_cache/
 docs/*
+# private notes, kept out of the repo
+docs/rapport_technique.md
